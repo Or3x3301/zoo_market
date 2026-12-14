@@ -1,0 +1,34 @@
+@startuml
+!include <C4/C4_Context>
+
+title C1. Контекст системы — платформа «Зверьё Моё»
+
+Person(buyer, "Покупатель", "Владелец питомца: товары,\nпрофиль питомца, услуги, донаты")
+Person(breeder, "Заводчик / партнёр", "Размещает объявления о животных\nи ведёт личный кабинет")
+Person(provider, "Исполнитель услуг", "Грумер, догситтер,\nпередержка")
+Person(staff, "Сотрудник сети", "Контент-менеджер,\nоператор заказов, кладовщик")
+
+System(platform, "Платформа «Зверьё Моё»", "Омниканальная PetTech-экосистема:\nинтернет-магазин, маркетплейс животных,\nдонаты, услуги, запись в ветклиники")
+
+System_Ext(pay, "Платёжный шлюз", "Эквайринг, СБП, Яндекс Пэй,\nsplit-платежи, Escrow")
+System_Ext(erp, "1С:Предприятие", "Остатки по 20 магазинам, цены,\nпродажи, фискализация 54-ФЗ")
+System_Ext(ship, "СДЭК / Boxberry", "Доставка и трекинг отправлений")
+System_Ext(mis, "МИС ветклиник", "Расписание врачей и запись на приём")
+System_Ext(fund, "Фонды и приюты", "Получатели пожертвований\nи отчётность")
+System_Ext(maps, "2ГИС", "Геоданные, карты, адреса точек")
+System_Ext(notify, "Сервисы уведомлений", "SMS, e-mail, push")
+
+Rel(buyer, platform, "Покупает, ведёт питомца,\nзаписывается на услуги", "HTTPS")
+Rel(breeder, platform, "Публикует объявления,\nведёт кабинет", "HTTPS")
+Rel(provider, platform, "Ведёт анкету, принимает брони", "HTTPS")
+Rel(staff, platform, "Модерирует UGC,\nобрабатывает заказы", "HTTPS")
+
+Rel(platform, pay, "Платежи, сплиты, Escrow", "REST/HTTPS")
+Rel(platform, erp, "Остатки, цены, заказы, чеки", "REST/HTTPS")
+Rel(platform, ship, "Отправления и трекинг", "REST/HTTPS")
+Rel(platform, mis, "Свободные слоты и запись", "REST/HTTPS")
+Rel(platform, fund, "Отчёты о пожертвованиях", "REST/HTTPS")
+Rel(platform, maps, "Геоданные точек и исполнителей", "REST/HTTPS")
+Rel(platform, notify, "SMS, e-mail, push", "REST/HTTPS")
+
+@enduml

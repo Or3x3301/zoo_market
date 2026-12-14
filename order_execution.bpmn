@@ -1,0 +1,454 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_Order"
+                  targetNamespace="http://zveriemoe.example/bpmn"
+                  exporter="Zveriemoe coursework"
+                  exporterVersion="1.0">
+
+  <bpmn:collaboration id="Collaboration_Order">
+    <bpmn:participant id="Pool_Buyer" name="Покупатель" />
+    <bpmn:participant id="Pool_Platform" name="Платформа «Зверьё Моё»" processRef="Process_Order" />
+    <bpmn:participant id="Pool_Pay" name="Платёжный шлюз" />
+    <bpmn:participant id="Pool_ERP" name="1С:Предприятие" />
+    <bpmn:participant id="Pool_Ship" name="СДЭК / Boxberry" />
+
+    <bpmn:messageFlow id="MF_Reserve" name="Резерв остатков" sourceRef="T_Reserve" targetRef="Pool_ERP" />
+    <bpmn:messageFlow id="MF_PayRequest" name="Запрос платежа" sourceRef="T_Pay" targetRef="Pool_Pay" />
+    <bpmn:messageFlow id="MF_PayOk" name="Оплата подтверждена" sourceRef="Pool_Pay" targetRef="Catch_Paid" />
+    <bpmn:messageFlow id="MF_Fiscal" name="Продажа и чек 54-ФЗ" sourceRef="T_Paid" targetRef="Pool_ERP" />
+    <bpmn:messageFlow id="MF_PaidNotify" name="Уведомление об оплате" sourceRef="T_Notify" targetRef="Pool_Buyer" />
+    <bpmn:messageFlow id="MF_Ready" name="Заказ готов к выдаче" sourceRef="T_Ready" targetRef="Pool_Buyer" />
+    <bpmn:messageFlow id="MF_ShipOrder" name="Создать отправление" sourceRef="T_Handover" targetRef="Pool_Ship" />
+    <bpmn:messageFlow id="MF_Track" name="Трек-номер" sourceRef="Pool_Ship" targetRef="Catch_Track" />
+    <bpmn:messageFlow id="MF_Status" name="Статус доставки" sourceRef="Pool_Ship" targetRef="Catch_Status" />
+    <bpmn:messageFlow id="MF_Close" name="Закрытие заказа" sourceRef="T_Close" targetRef="Pool_ERP" />
+  </bpmn:collaboration>
+
+  <bpmn:dataStore id="DS_Main" name="БД «Зверьё Моё»" />
+
+  <bpmn:process id="Process_Order" name="Оформление и выполнение заказа зоотовара" isExecutable="false">
+    <bpmn:startEvent id="Start_Order" name="Корзина сформирована">
+      <bpmn:outgoing>F1</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:serviceTask id="T_Create" name="Создать заказ">
+      <bpmn:documentation>Сохраняет заказ и позиции в статусе created. Идентификатор public_id (UUID) формируется сразу и используется при обмене с курьерской службой.</bpmn:documentation>
+      <bpmn:incoming>F1</bpmn:incoming>
+      <bpmn:outgoing>F2</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sendTask id="T_Reserve" name="Зарезервировать остатки в 1С">
+      <bpmn:documentation>Проверяет остатки в выбранной точке (20 магазинов, самовывоз) или на складе доставки и создаёт резерв под заказ.</bpmn:documentation>
+      <bpmn:incoming>F2</bpmn:incoming>
+      <bpmn:outgoing>F3</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:sendTask id="T_Pay" name="Создать платёж">
+      <bpmn:documentation>Запрос в платёжный шлюз. Поддерживаются карта, СБП и Яндекс Пэй. Возвращается ссылка на страницу оплаты.</bpmn:documentation>
+      <bpmn:incoming>F3</bpmn:incoming>
+      <bpmn:outgoing>F4</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:eventBasedGateway id="EB_Pay" name="Ожидание оплаты">
+      <bpmn:incoming>F4</bpmn:incoming>
+      <bpmn:outgoing>F5</bpmn:outgoing>
+      <bpmn:outgoing>F6</bpmn:outgoing>
+    </bpmn:eventBasedGateway>
+
+    <bpmn:intermediateCatchEvent id="Catch_Paid" name="Оплата получена">
+      <bpmn:incoming>F5</bpmn:incoming>
+      <bpmn:outgoing>F7</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Msg_Paid" />
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:sendTask id="T_Paid" name="Зафиксировать оплату и чек (54-ФЗ)">
+      <bpmn:documentation>Передаёт в 1С факт продажи, инициирует фискализацию и изменение статуса на paid.</bpmn:documentation>
+      <bpmn:incoming>F7</bpmn:incoming>
+      <bpmn:outgoing>F8</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:sendTask id="T_Notify" name="Уведомить покупателя об оплате">
+      <bpmn:documentation>E-mail и push через сервисы уведомлений.</bpmn:documentation>
+      <bpmn:incoming>F8</bpmn:incoming>
+      <bpmn:outgoing>F9</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:exclusiveGateway id="Gw_Method" name="Способ получения?" default="F11">
+      <bpmn:incoming>F9</bpmn:incoming>
+      <bpmn:outgoing>F10</bpmn:outgoing>
+      <bpmn:outgoing>F11</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="T_Collect" name="Собрать заказ в магазине">
+      <bpmn:documentation>Задание кладовщику выбранной точки: отобрать позиции и подтвердить сборку.</bpmn:documentation>
+      <bpmn:incoming>F10</bpmn:incoming>
+      <bpmn:outgoing>F12</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sendTask id="T_Ready" name="Уведомить о готовности к выдаче">
+      <bpmn:incoming>F12</bpmn:incoming>
+      <bpmn:outgoing>F13</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:userTask id="T_Hand" name="Выдать заказ покупателю">
+      <bpmn:documentation>Сотрудник магазина сверяет состав заказа и фиксирует выдачу.</bpmn:documentation>
+      <bpmn:incoming>F13</bpmn:incoming>
+      <bpmn:outgoing>F14</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sendTask id="T_Handover" name="Передать заказ в СДЭК / Boxberry">
+      <bpmn:documentation>Передаются public_id заказа и адрес доставки. Курьерская служба возвращает трек-номер, а затем присылает статусы по public_id.</bpmn:documentation>
+      <bpmn:incoming>F11</bpmn:incoming>
+      <bpmn:outgoing>F15</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:intermediateCatchEvent id="Catch_Track" name="Трек-номер получен">
+      <bpmn:incoming>F15</bpmn:incoming>
+      <bpmn:outgoing>F16</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Msg_Track" />
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:serviceTask id="T_SaveTrack" name="Сохранить трек-номер">
+      <bpmn:incoming>F16</bpmn:incoming>
+      <bpmn:outgoing>F17</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:intermediateCatchEvent id="Catch_Status" name="Статус доставки получен">
+      <bpmn:documentation>Курьерская служба присылает статус вместе с public_id: in_transit, delivered, returned.</bpmn:documentation>
+      <bpmn:incoming>F17</bpmn:incoming>
+      <bpmn:incoming>F22</bpmn:incoming>
+      <bpmn:outgoing>F18</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Msg_Status" />
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:exclusiveGateway id="Gw_Delivered" name="Доставлено?">
+      <bpmn:incoming>F18</bpmn:incoming>
+      <bpmn:outgoing>F19</bpmn:outgoing>
+      <bpmn:outgoing>F22</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:exclusiveGateway id="Gw_Merge" name="Заказ получен покупателем">
+      <bpmn:incoming>F14</bpmn:incoming>
+      <bpmn:incoming>F19</bpmn:incoming>
+      <bpmn:outgoing>F20</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="T_Bonus" name="Начислить кэшбэк">
+      <bpmn:documentation>Начисление бонусов на счёт лояльности и списание применённых бонусов.</bpmn:documentation>
+      <bpmn:incoming>F20</bpmn:incoming>
+      <bpmn:outgoing>F21</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sendTask id="T_Close" name="Закрыть заказ в 1С">
+      <bpmn:incoming>F21</bpmn:incoming>
+      <bpmn:outgoing>F23</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:endEvent id="End_Done" name="Заказ выполнен">
+      <bpmn:incoming>F23</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:intermediateCatchEvent id="Timer_Pay" name="30 минут">
+      <bpmn:incoming>F6</bpmn:incoming>
+      <bpmn:outgoing>F24</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="Timer_Pay_Def">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT30M</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:serviceTask id="T_Cancel" name="Отменить заказ и снять резерв">
+      <bpmn:documentation>Если оплата не поступила за 30 минут, резерв в 1С снимается, заказ переводится в статус cancelled.</bpmn:documentation>
+      <bpmn:incoming>F24</bpmn:incoming>
+      <bpmn:outgoing>F25</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="End_Cancel" name="Заказ отменён">
+      <bpmn:incoming>F25</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:dataStoreReference id="DSR_Main" name="БД «Зверьё Моё»" dataStoreRef="DS_Main" />
+
+    <bpmn:sequenceFlow id="F1" sourceRef="Start_Order" targetRef="T_Create" />
+    <bpmn:sequenceFlow id="F2" sourceRef="T_Create" targetRef="T_Reserve" />
+    <bpmn:sequenceFlow id="F3" sourceRef="T_Reserve" targetRef="T_Pay" />
+    <bpmn:sequenceFlow id="F4" sourceRef="T_Pay" targetRef="EB_Pay" />
+    <bpmn:sequenceFlow id="F5" sourceRef="EB_Pay" targetRef="Catch_Paid" />
+    <bpmn:sequenceFlow id="F6" sourceRef="EB_Pay" targetRef="Timer_Pay" />
+    <bpmn:sequenceFlow id="F7" sourceRef="Catch_Paid" targetRef="T_Paid" />
+    <bpmn:sequenceFlow id="F8" sourceRef="T_Paid" targetRef="T_Notify" />
+    <bpmn:sequenceFlow id="F9" sourceRef="T_Notify" targetRef="Gw_Method" />
+    <bpmn:sequenceFlow id="F10" name="Самовывоз" sourceRef="Gw_Method" targetRef="T_Collect" />
+    <bpmn:sequenceFlow id="F11" name="Доставка" sourceRef="Gw_Method" targetRef="T_Handover" />
+    <bpmn:sequenceFlow id="F12" sourceRef="T_Collect" targetRef="T_Ready" />
+    <bpmn:sequenceFlow id="F13" sourceRef="T_Ready" targetRef="T_Hand" />
+    <bpmn:sequenceFlow id="F14" sourceRef="T_Hand" targetRef="Gw_Merge" />
+    <bpmn:sequenceFlow id="F15" sourceRef="T_Handover" targetRef="Catch_Track" />
+    <bpmn:sequenceFlow id="F16" sourceRef="Catch_Track" targetRef="T_SaveTrack" />
+    <bpmn:sequenceFlow id="F17" sourceRef="T_SaveTrack" targetRef="Catch_Status" />
+    <bpmn:sequenceFlow id="F18" sourceRef="Catch_Status" targetRef="Gw_Delivered" />
+    <bpmn:sequenceFlow id="F19" name="Да" sourceRef="Gw_Delivered" targetRef="Gw_Merge" />
+    <bpmn:sequenceFlow id="F20" sourceRef="Gw_Merge" targetRef="T_Bonus" />
+    <bpmn:sequenceFlow id="F21" sourceRef="T_Bonus" targetRef="T_Close" />
+    <bpmn:sequenceFlow id="F22" name="Нет" sourceRef="Gw_Delivered" targetRef="Catch_Status" />
+    <bpmn:sequenceFlow id="F23" sourceRef="T_Close" targetRef="End_Done" />
+    <bpmn:sequenceFlow id="F24" sourceRef="Timer_Pay" targetRef="T_Cancel" />
+    <bpmn:sequenceFlow id="F25" sourceRef="T_Cancel" targetRef="End_Cancel" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_Order">
+    <bpmndi:BPMNPlane id="BPMNPlane_Order" bpmnElement="Collaboration_Order">
+
+      <bpmndi:BPMNShape id="Pool_Buyer_di" bpmnElement="Pool_Buyer" isHorizontal="true">
+        <dc:Bounds x="160" y="40" width="2500" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_Platform_di" bpmnElement="Pool_Platform" isHorizontal="true">
+        <dc:Bounds x="160" y="120" width="2500" height="520" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_Pay_di" bpmnElement="Pool_Pay" isHorizontal="true">
+        <dc:Bounds x="620" y="680" width="300" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_ERP_di" bpmnElement="Pool_ERP" isHorizontal="true">
+        <dc:Bounds x="980" y="680" width="320" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_Ship_di" bpmnElement="Pool_Ship" isHorizontal="true">
+        <dc:Bounds x="1400" y="680" width="360" height="60" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Start_Order_di" bpmnElement="Start_Order">
+        <dc:Bounds x="210" y="412" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Create_di" bpmnElement="T_Create">
+        <dc:Bounds x="280" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Reserve_di" bpmnElement="T_Reserve">
+        <dc:Bounds x="460" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Pay_di" bpmnElement="T_Pay">
+        <dc:Bounds x="640" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EB_Pay_di" bpmnElement="EB_Pay">
+        <dc:Bounds x="820" y="405" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Catch_Paid_di" bpmnElement="Catch_Paid">
+        <dc:Bounds x="920" y="412" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Paid_di" bpmnElement="T_Paid">
+        <dc:Bounds x="1000" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Notify_di" bpmnElement="T_Notify">
+        <dc:Bounds x="1180" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Method_di" bpmnElement="Gw_Method" isMarkerVisible="true">
+        <dc:Bounds x="1360" y="405" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Collect_di" bpmnElement="T_Collect">
+        <dc:Bounds x="1450" y="180" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Ready_di" bpmnElement="T_Ready">
+        <dc:Bounds x="1630" y="180" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Hand_di" bpmnElement="T_Hand">
+        <dc:Bounds x="1810" y="180" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Handover_di" bpmnElement="T_Handover">
+        <dc:Bounds x="1450" y="500" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Catch_Track_di" bpmnElement="Catch_Track">
+        <dc:Bounds x="1630" y="517" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_SaveTrack_di" bpmnElement="T_SaveTrack">
+        <dc:Bounds x="1680" y="500" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Catch_Status_di" bpmnElement="Catch_Status">
+        <dc:Bounds x="1860" y="517" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Delivered_di" bpmnElement="Gw_Delivered" isMarkerVisible="true">
+        <dc:Bounds x="1920" y="510" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Merge_di" bpmnElement="Gw_Merge" isMarkerVisible="true">
+        <dc:Bounds x="2020" y="405" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Bonus_di" bpmnElement="T_Bonus">
+        <dc:Bounds x="2110" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Close_di" bpmnElement="T_Close">
+        <dc:Bounds x="2290" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Done_di" bpmnElement="End_Done">
+        <dc:Bounds x="2470" y="412" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Timer_Pay_di" bpmnElement="Timer_Pay">
+        <dc:Bounds x="920" y="300" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Cancel_di" bpmnElement="T_Cancel">
+        <dc:Bounds x="1000" y="283" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Cancel_di" bpmnElement="End_Cancel">
+        <dc:Bounds x="1180" y="300" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DSR_Main_di" bpmnElement="DSR_Main">
+        <dc:Bounds x="330" y="510" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="F1_di" bpmnElement="F1">
+        <di:waypoint x="246" y="430" />
+        <di:waypoint x="280" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F2_di" bpmnElement="F2">
+        <di:waypoint x="420" y="430" />
+        <di:waypoint x="460" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F3_di" bpmnElement="F3">
+        <di:waypoint x="600" y="430" />
+        <di:waypoint x="640" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F4_di" bpmnElement="F4">
+        <di:waypoint x="780" y="430" />
+        <di:waypoint x="820" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F5_di" bpmnElement="F5">
+        <di:waypoint x="870" y="430" />
+        <di:waypoint x="920" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F6_di" bpmnElement="F6">
+        <di:waypoint x="845" y="405" />
+        <di:waypoint x="845" y="318" />
+        <di:waypoint x="920" y="318" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F7_di" bpmnElement="F7">
+        <di:waypoint x="956" y="430" />
+        <di:waypoint x="1000" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F8_di" bpmnElement="F8">
+        <di:waypoint x="1140" y="430" />
+        <di:waypoint x="1180" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F9_di" bpmnElement="F9">
+        <di:waypoint x="1320" y="430" />
+        <di:waypoint x="1360" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F10_di" bpmnElement="F10">
+        <di:waypoint x="1385" y="405" />
+        <di:waypoint x="1385" y="215" />
+        <di:waypoint x="1450" y="215" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F11_di" bpmnElement="F11">
+        <di:waypoint x="1385" y="455" />
+        <di:waypoint x="1385" y="535" />
+        <di:waypoint x="1450" y="535" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F12_di" bpmnElement="F12">
+        <di:waypoint x="1590" y="215" />
+        <di:waypoint x="1630" y="215" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F13_di" bpmnElement="F13">
+        <di:waypoint x="1770" y="215" />
+        <di:waypoint x="1810" y="215" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F14_di" bpmnElement="F14">
+        <di:waypoint x="1950" y="215" />
+        <di:waypoint x="2045" y="215" />
+        <di:waypoint x="2045" y="405" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F15_di" bpmnElement="F15">
+        <di:waypoint x="1590" y="535" />
+        <di:waypoint x="1630" y="535" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F16_di" bpmnElement="F16">
+        <di:waypoint x="1666" y="535" />
+        <di:waypoint x="1680" y="535" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F17_di" bpmnElement="F17">
+        <di:waypoint x="1820" y="535" />
+        <di:waypoint x="1860" y="535" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F18_di" bpmnElement="F18">
+        <di:waypoint x="1896" y="535" />
+        <di:waypoint x="1920" y="535" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F19_di" bpmnElement="F19">
+        <di:waypoint x="1970" y="535" />
+        <di:waypoint x="2045" y="535" />
+        <di:waypoint x="2045" y="455" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F20_di" bpmnElement="F20">
+        <di:waypoint x="2070" y="430" />
+        <di:waypoint x="2110" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F21_di" bpmnElement="F21">
+        <di:waypoint x="2250" y="430" />
+        <di:waypoint x="2290" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F22_di" bpmnElement="F22">
+        <di:waypoint x="1945" y="510" />
+        <di:waypoint x="1945" y="485" />
+        <di:waypoint x="1878" y="485" />
+        <di:waypoint x="1878" y="517" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F23_di" bpmnElement="F23">
+        <di:waypoint x="2430" y="430" />
+        <di:waypoint x="2470" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F24_di" bpmnElement="F24">
+        <di:waypoint x="956" y="318" />
+        <di:waypoint x="1000" y="318" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F25_di" bpmnElement="F25">
+        <di:waypoint x="1140" y="318" />
+        <di:waypoint x="1180" y="318" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="MF_Reserve_di" bpmnElement="MF_Reserve">
+        <di:waypoint x="520" y="465" />
+        <di:waypoint x="520" y="650" />
+        <di:waypoint x="1060" y="650" />
+        <di:waypoint x="1060" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_PayRequest_di" bpmnElement="MF_PayRequest">
+        <di:waypoint x="710" y="465" />
+        <di:waypoint x="710" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_PayOk_di" bpmnElement="MF_PayOk">
+        <di:waypoint x="900" y="680" />
+        <di:waypoint x="900" y="465" />
+        <di:waypoint x="938" y="465" />
+        <di:waypoint x="938" y="448" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Fiscal_di" bpmnElement="MF_Fiscal">
+        <di:waypoint x="1070" y="465" />
+        <di:waypoint x="1070" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_PaidNotify_di" bpmnElement="MF_PaidNotify">
+        <di:waypoint x="1250" y="395" />
+        <di:waypoint x="1250" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Ready_di" bpmnElement="MF_Ready">
+        <di:waypoint x="1700" y="180" />
+        <di:waypoint x="1700" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_ShipOrder_di" bpmnElement="MF_ShipOrder">
+        <di:waypoint x="1520" y="570" />
+        <di:waypoint x="1520" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Track_di" bpmnElement="MF_Track">
+        <di:waypoint x="1630" y="680" />
+        <di:waypoint x="1630" y="553" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Status_di" bpmnElement="MF_Status">
+        <di:waypoint x="1860" y="680" />
+        <di:waypoint x="1860" y="553" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Close_di" bpmnElement="MF_Close">
+        <di:waypoint x="2360" y="465" />
+        <di:waypoint x="2360" y="655" />
+        <di:waypoint x="1290" y="655" />
+        <di:waypoint x="1290" y="680" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

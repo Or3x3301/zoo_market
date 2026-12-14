@@ -1,0 +1,493 @@
+Project zveriemoe {
+  database_type: 'PostgreSQL'
+  Note: 'Платформа «Зверьё Моё» — федеральная омниканальная PetTech-экосистема'
+}
+
+// ---------- Перечисления ----------
+
+enum user_role {
+  buyer
+  breeder
+  provider
+  staff
+}
+
+enum staff_role {
+  content_manager
+  order_operator
+  store_keeper
+  admin
+}
+
+enum pet_species {
+  cat
+  dog
+  bird
+  rodent
+  reptile
+  other
+}
+
+enum pet_sex {
+  male
+  female
+  unknown
+}
+
+enum order_status {
+  created
+  awaiting_payment
+  paid
+  assembling
+  ready
+  in_delivery
+  completed
+  cancelled
+  refunded
+}
+
+enum delivery_type {
+  pickup
+  courier
+}
+
+enum delivery_status {
+  pending
+  created
+  in_transit
+  delivered
+  returned
+}
+
+enum payment_status {
+  pending
+  succeeded
+  failed
+  refunded
+}
+
+enum payment_method {
+  card
+  sbp
+  yandex_pay
+}
+
+enum split_type {
+  fund
+  platform_fee
+  provider_payout
+}
+
+enum split_status {
+  pending
+  executed
+  failed
+}
+
+enum review_status {
+  pending
+  approved
+  rejected
+}
+
+enum booking_type {
+  grooming
+  boarding
+  walking
+  training
+}
+
+enum booking_status {
+  pending_payment
+  confirmed
+  in_progress
+  awaiting_confirmation
+  completed
+  disputed
+  cancelled
+}
+
+enum escrow_status {
+  held
+  released
+  refunded
+}
+
+enum loyalty_tx_type {
+  accrual
+  spend
+  expire
+  refund
+}
+
+enum notification_channel {
+  email
+  sms
+  push
+}
+
+enum rec_event_type {
+  view
+  like
+  add_to_cart
+  purchase
+}
+
+// ---------- Пользователи и питомцы ----------
+
+Table users {
+  id integer [primary key, increment]
+  phone varchar [not null, unique, note: 'Основной идентификатор входа по SMS']
+  email varchar [unique]
+  first_nm varchar [not null]
+  last_nm varchar [not null]
+  middle_nm varchar
+  birth_dt date
+  role user_role [not null, default: 'buyer']
+  staff_role staff_role [note: 'Заполняется только для сотрудников сети']
+  is_blocked boolean [not null, default: false]
+  last_login_at timestamp
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    phone [unique]
+    (role, is_blocked)
+  }
+
+  Note: 'Покупатели, заводчики, исполнители и сотрудники в одной таблице, различаются ролью'
+}
+
+Table addresses {
+  id integer [primary key, increment]
+  user_id integer [ref: > users.id, not null]
+  city varchar [not null]
+  street varchar [not null]
+  house varchar [not null]
+  apartment varchar
+  entrance varchar
+  floor varchar
+  is_default boolean [not null, default: false]
+  created_at timestamp [not null, default: `now()`]
+}
+
+Table pets {
+  id integer [primary key, increment]
+  owner_id integer [ref: > users.id, not null]
+  name varchar [not null]
+  species pet_species [not null]
+  breed varchar
+  sex pet_sex [not null, default: 'unknown']
+  birth_dt date
+  weight_kg decimal(5, 2)
+  is_sterilized boolean [not null, default: false]
+  notes varchar [note: 'Аллергии, особенности питания, характер']
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    owner_id
+  }
+
+  Note: 'Профиль питомца: используется в рекомендациях, подборе корма и записи на услуги'
+}
+
+// ---------- Каталог и UGC ----------
+
+Table categories {
+  id integer [primary key, increment]
+  parent_id integer [ref: > categories.id]
+  title varchar [not null]
+  slug varchar [not null, unique]
+  sort_order int [not null, default: 0]
+}
+
+Table products {
+  id integer [primary key, increment]
+  category_id integer [ref: > categories.id, not null]
+  sku varchar [not null, unique, note: 'Код номенклатуры 1С']
+  title varchar [not null]
+  description varchar
+  brand varchar
+  price decimal(10, 2) [not null]
+  stock_qty int [not null, default: 0, note: 'Кэш остатков из 1С, обновляется по событиям']
+  is_active boolean [not null, default: true]
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    sku [unique]
+    (category_id, is_active)
+  }
+}
+
+Table reviews {
+  id integer [primary key, increment]
+  user_id integer [ref: > users.id, not null]
+  product_id integer [ref: > products.id]
+  service_id integer [ref: > services.id]
+  rating int [not null, note: 'От 1 до 5']
+  text varchar
+  status review_status [not null, default: 'pending']
+  moderated_by integer [ref: > users.id, note: 'Контент-менеджер']
+  moderated_at timestamp
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (product_id, status)
+    (service_id, status)
+  }
+
+  Note: 'Полиморфный отзыв: ровно одно из полей product_id или service_id заполнено (CHECK)'
+}
+
+Table likes {
+  id integer [primary key, increment]
+  user_id integer [ref: > users.id, not null]
+  product_id integer [ref: > products.id, not null]
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (user_id, product_id) [unique]
+  }
+}
+
+Table favorites {
+  id integer [primary key, increment]
+  user_id integer [ref: > users.id, not null]
+  product_id integer [ref: > products.id, not null]
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (user_id, product_id) [unique]
+  }
+}
+
+// ---------- Розница и заказы ----------
+
+Table stores {
+  id integer [primary key, increment]
+  city varchar [not null]
+  address varchar [not null]
+  phone varchar
+  working_hours varchar
+  is_active boolean [not null, default: true]
+}
+
+Table orders {
+  id integer [primary key, increment]
+  public_id uuid [not null, unique, default: `gen_random_uuid()`, note: 'Внешний идентификатор для курьерской службы']
+  user_id integer [ref: > users.id, not null]
+  status order_status [not null, default: 'created']
+  delivery_type delivery_type [not null]
+  store_id integer [ref: > stores.id, note: 'Точка самовывоза']
+  address_id integer [ref: > addresses.id, note: 'Адрес доставки']
+  total_amount decimal(12, 2) [not null]
+  bonus_spent decimal(10, 2) [not null, default: 0]
+  bonus_earned decimal(10, 2) [not null, default: 0]
+  created_at timestamp [not null, default: `now()`]
+  paid_at timestamp
+  completed_at timestamp
+
+  indexes {
+    public_id [unique]
+    (user_id, created_at)
+    status
+  }
+}
+
+Table order_items {
+  id integer [primary key, increment]
+  order_id integer [ref: > orders.id, not null]
+  product_id integer [ref: > products.id, not null]
+  quantity int [not null, default: 1]
+  unit_price decimal(10, 2) [not null, note: 'Цена на момент оформления']
+  discount_amount decimal(10, 2) [not null, default: 0]
+
+  indexes {
+    (order_id, product_id) [unique]
+  }
+}
+
+Table deliveries {
+  id integer [primary key, increment]
+  order_id integer [ref: - orders.id, not null, unique]
+  provider varchar [not null, note: 'cdek или boxberry']
+  tracking_number varchar
+  status delivery_status [not null, default: 'pending']
+  updated_at timestamp
+}
+
+// ---------- Платежи и сплиты ----------
+
+Table payments {
+  id integer [primary key, increment]
+  provider_payment_id varchar [not null, unique, note: 'Идентификатор в платёжном шлюзе']
+  order_id integer [ref: > orders.id]
+  donation_id integer [ref: > donations.id]
+  booking_id integer [ref: > service_bookings.id]
+  amount decimal(12, 2) [not null]
+  method payment_method
+  status payment_status [not null, default: 'pending']
+  idempotency_key varchar [unique]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp
+
+  indexes {
+    provider_payment_id [unique]
+    status
+  }
+
+  Note: 'Один платёж относится к заказу, донату или брони — заполняется одно из трёх полей'
+}
+
+Table payment_splits {
+  id integer [primary key, increment]
+  payment_id integer [ref: > payments.id, not null]
+  split_type split_type [not null]
+  recipient varchar [not null, note: 'Фонд, исполнитель или платформа']
+  amount decimal(12, 2) [not null]
+  status split_status [not null, default: 'pending']
+  executed_at timestamp
+}
+
+// ---------- Лояльность ----------
+
+Table loyalty_accounts {
+  id integer [primary key, increment]
+  user_id integer [ref: - users.id, not null, unique]
+  balance decimal(10, 2) [not null, default: 0]
+  tier varchar [not null, default: 'basic', note: 'basic / silver / gold']
+  updated_at timestamp [not null, default: `now()`]
+}
+
+Table loyalty_transactions {
+  id integer [primary key, increment]
+  account_id integer [ref: > loyalty_accounts.id, not null]
+  order_id integer [ref: > orders.id]
+  tx_type loyalty_tx_type [not null]
+  amount decimal(10, 2) [not null]
+  reason varchar
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (account_id, created_at)
+  }
+}
+
+// ---------- Донаты ----------
+
+Table funds {
+  id integer [primary key, increment]
+  title varchar [not null]
+  description varchar
+  city varchar
+  contact_email varchar
+  commission_percent decimal(5, 2) [not null, default: 0, note: 'Комиссия платформы удерживается из платежа']
+  is_active boolean [not null, default: true]
+}
+
+Table donations {
+  id integer [primary key, increment]
+  user_id integer [ref: > users.id, not null]
+  fund_id integer [ref: > funds.id, not null]
+  order_id integer [ref: > orders.id, note: 'Донат в составе заказа, если применимо']
+  amount decimal(12, 2) [not null]
+  status payment_status [not null, default: 'pending']
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (user_id, created_at)
+    (fund_id, status)
+  }
+}
+
+// ---------- Услуги и Escrow ----------
+
+Table service_providers {
+  id integer [primary key, increment]
+  user_id integer [ref: - users.id, not null, unique]
+  display_name varchar [not null]
+  description varchar
+  city varchar [not null]
+  is_verified boolean [not null, default: false]
+  rating decimal(3, 2) [not null, default: 0]
+  commission_percent decimal(5, 2) [not null, default: 15]
+  created_at timestamp [not null, default: `now()`]
+}
+
+Table services {
+  id integer [primary key, increment]
+  provider_id integer [ref: > service_providers.id, not null]
+  service_type booking_type [not null]
+  title varchar [not null]
+  description varchar
+  price decimal(10, 2) [not null]
+  duration_min int [not null]
+  city varchar [not null]
+  is_active boolean [not null, default: true]
+
+  indexes {
+    (service_type, city, is_active)
+  }
+}
+
+Table service_bookings {
+  id integer [primary key, increment]
+  service_id integer [ref: > services.id, not null]
+  user_id integer [ref: > users.id, not null]
+  pet_id integer [ref: > pets.id]
+  starts_at timestamp [not null]
+  ends_at timestamp [not null]
+  status booking_status [not null, default: 'pending_payment']
+  amount decimal(10, 2) [not null]
+  comment varchar
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (service_id, starts_at)
+    (user_id, status)
+  }
+}
+
+Table escrow_transactions {
+  id integer [primary key, increment]
+  booking_id integer [ref: - service_bookings.id, not null, unique]
+  payment_id integer [ref: - payments.id, not null, unique]
+  amount decimal(12, 2) [not null]
+  commission_amount decimal(10, 2) [not null]
+  status escrow_status [not null, default: 'held']
+  held_at timestamp [not null, default: `now()`]
+  released_at timestamp
+}
+
+// ---------- Уведомления и рекомендации ----------
+
+Table notifications {
+  id integer [primary key, increment]
+  user_id integer [ref: > users.id, not null]
+  channel notification_channel [not null]
+  template_code varchar [not null, note: 'order_paid, booking_confirmed, delivery_status и т. д.']
+  payload jsonb
+  sent_at timestamp
+  read_at timestamp
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (user_id, created_at)
+    sent_at
+  }
+}
+
+Table recommendation_events {
+  id integer [primary key, increment]
+  user_id integer [ref: > users.id, not null]
+  product_id integer [ref: > products.id]
+  service_id integer [ref: > services.id]
+  event_type rec_event_type [not null]
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (user_id, created_at)
+    (product_id, event_type)
+  }
+
+  Note: 'Сырые события для рекомендательного движка и аналитики'
+}

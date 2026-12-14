@@ -1,0 +1,132 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam usecase {
+  BackgroundColor #FDF6E3
+  BorderColor #586E75
+  FontSize 12
+}
+skinparam actor {
+  BackgroundColor #EEE8D5
+  BorderColor #586E75
+}
+skinparam rectangle {
+  BackgroundColor #F7F7F7
+  BorderColor #93A1A1
+}
+
+title Use Case-диаграмма платформы «Зверьё Моё»
+
+' ---------- Акторы ----------
+actor "Гость" as Guest
+actor "Покупатель" as Buyer
+actor "Заводчик /\nПартнёр" as Breeder
+actor "Исполнитель\nуслуг" as Provider
+actor "Контент-\nменеджер" as CM
+actor "Оператор\nзаказов" as Op
+actor "Сотрудник\nмагазина" as Store
+actor "Администратор" as Admin
+
+actor "Платёжный шлюз" as Pay <<внешняя>>
+actor "1С:Предприятие" as ERP <<внешняя>>
+actor "СДЭК / Boxberry" as Ship <<внешняя>>
+actor "МИС ветклиники" as MIS <<внешняя>>
+actor "Фонды и приюты" as Fund <<внешняя>>
+actor "2ГИС" as Maps <<внешняя>>
+actor "Сервис\nуведомлений" as Notify <<внешняя>>
+
+' ---------- Границы системы ----------
+rectangle "Платформа «Зверьё Моё»" {
+
+  package "Каталог и покупки" {
+    usecase "Просмотреть каталог" as UC_View
+    usecase "Найти товар\n(автодополнение, опечатки)" as UC_Search
+    usecase "Управлять избранным\nи лайками" as UC_Fav
+    usecase "Оформить заказ" as UC_Order
+    usecase "Оплатить онлайн" as UC_Pay
+    usecase "Выбрать способ получения" as UC_Ship
+    usecase "Отследить заказ" as UC_Track
+  }
+
+  package "Питомцы и лояльность" {
+    usecase "Вести профиль питомца" as UC_Pet
+    usecase "Смотреть баланс\nи историю бонусов" as UC_Loyalty
+  }
+
+  package "Отзывы и рекомендации" {
+    usecase "Оставить отзыв" as UC_Review
+    usecase "Премодерировать UGC" as UC_Moderate
+    usecase "Получить персональные\nрекомендации" as UC_Reco
+  }
+
+  package "Донаты и КСО" {
+    usecase "Сделать пожертвование" as UC_Donate
+    usecase "Сплитовать платёж\nв пользу фонда" as UC_Split
+  }
+
+  package "Услуги и MedTech" {
+    usecase "Записаться на услугу" as UC_Book
+    usecase "Забронировать время\nисполнителя" as UC_Slot
+    usecase "Оплатить через Escrow" as UC_Escrow
+    usecase "Записаться в ветклинику" as UC_Vet
+  }
+
+  package "Партнёры" {
+    usecase "Разместить объявление\nо животном" as UC_Listing
+    usecase "Вести анкету\nисполнителя" as UC_Profile
+  }
+
+  package "Администрирование" {
+    usecase "Обработать заказ" as UC_Process
+    usecase "Собрать и выдать заказ" as UC_Collect
+    usecase "Настроить интеграции\nи права доступа" as UC_Config
+  }
+}
+
+' ---------- Связи акторов с вариантами использования ----------
+Guest --> UC_View
+Guest --> UC_Search
+
+Buyer --> UC_View
+Buyer --> UC_Search
+Buyer --> UC_Fav
+Buyer --> UC_Order
+Buyer --> UC_Pet
+Buyer --> UC_Loyalty
+Buyer --> UC_Review
+Buyer --> UC_Reco
+Buyer --> UC_Track
+Buyer --> UC_Donate
+Buyer --> UC_Book
+Buyer --> UC_Vet
+
+Breeder --> UC_Listing
+Provider --> UC_Profile
+CM --> UC_Moderate
+Op --> UC_Process
+Store --> UC_Collect
+Admin --> UC_Config
+
+' ---------- Отношения include / extend ----------
+UC_Order ..> UC_Pay : <<include>>
+UC_Order ..> UC_Ship : <<include>>
+UC_Donate ..> UC_Split : <<include>>
+UC_Book ..> UC_Slot : <<include>>
+UC_Book ..> UC_Escrow : <<include>>
+UC_Reco ..> UC_Pet : <<include>>
+UC_Moderate ..> UC_Review : <<extend>>
+
+' ---------- Взаимодействие с внешними системами ----------
+UC_Pay --> Pay
+UC_Split --> Pay
+UC_Escrow --> Pay
+UC_Process --> ERP
+UC_Collect --> ERP
+UC_Track --> Ship
+UC_Ship --> Ship
+UC_Vet --> MIS
+UC_Donate --> Fund
+UC_Book --> Maps
+
+@enduml

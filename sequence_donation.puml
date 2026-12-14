@@ -1,0 +1,55 @@
+@startuml
+autonumber
+skinparam sequenceMessageAlign center
+skinparam shadowing false
+title Sequence-диаграмма: пожертвование в приют со сплитованием платежа
+
+actor "Покупатель" as Buyer
+participant "Веб-приложение\n(SvelteKit)" as Web
+participant "API-шлюз" as API
+participant "Модуль донатов" as Donations
+database "PostgreSQL" as DB
+participant "Платёжный шлюз\n(split-платежи)" as Pay
+participant "Фонд / приют" as Fund
+participant "Сервис\nуведомлений" as Notify
+
+Buyer -> Web: Выбирает фонд и сумму\n(разовый донат или % от заказа)
+Web -> API: POST /donations\n{fundId, amount, orderId?}\nIdempotency-Key
+API -> Donations: Создать черновик пожертвования
+Donations -> DB: Запросить реквизиты фонда\nи правила сплита
+DB --> Donations: Доля фонда, комиссия платформы
+Donations -> Donations: Рассчитать суммы сплита
+Donations -> Pay: Создать платёж со сплитом
+Pay --> Donations: payment_id, ссылка на оплату
+Donations --> API: payment_id
+API --> Web: 201 Created + payment_url
+Web --> Buyer: Редирект на страницу оплаты
+Buyer -> Pay: Подтверждает оплату\n(СБП / карта / Яндекс Пэй)
+
+alt Оплата прошла
+    Pay -> API: Webhook payment.succeeded\n(подпись + payment_id)
+    API -> API: Проверить подпись\nи идемпотентность
+    API -> Donations: Подтвердить пожертвование
+    Donations -> DB: Сохранить donation и payment_splits\n(status = succeeded)
+    Donations -> Fund: Передать отчёт\n(donation_id, сумма, дата)
+    Fund --> Donations: 200 OK
+    Donations -> Notify: Отправить чек и «спасибо»
+    API --> Pay: 200 OK
+    API --> Web: Статус «оплачено»
+    Web --> Buyer: «Спасибо, пожертвование принято»
+else Оплата отклонена или истекла
+    Pay -> API: Webhook payment.failed
+    API -> Donations: Отметить неуспешную попытку
+    note over Donations, DB: Неуспешная попытка остаётся только\nв журнале платежей и не попадает\nв отчётность фонда
+    Donations --> API: Ошибка оплаты
+    API --> Web: Статус «не оплачено»
+    Web --> Buyer: «Платёж не прошёл, попробуйте снова»
+end
+
+note over Buyer, Fund
+  Сплитование выполняет платёжный шлюз.
+  Платформа не хранит реквизиты карт:
+  PCI DSS обеспечивается на стороне шлюза.
+end note
+
+@enduml

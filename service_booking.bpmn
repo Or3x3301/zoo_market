@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_Booking"
+                  targetNamespace="http://zveriemoe.example/bpmn"
+                  exporter="Zveriemoe coursework"
+                  exporterVersion="1.0">
+
+  <bpmn:collaboration id="Collaboration_Booking">
+    <bpmn:participant id="Pool_Buyer" name="Покупатель" />
+    <bpmn:participant id="Pool_Platform" name="Платформа «Зверьё Моё»" processRef="Process_Booking" />
+    <bpmn:participant id="Pool_Pay" name="Платёжный шлюз (Escrow)" />
+    <bpmn:participant id="Pool_Executor" name="Исполнитель услуг" />
+
+    <bpmn:messageFlow id="MF_SlotRequest" name="Запрос свободного слота" sourceRef="T_CheckSlot" targetRef="Pool_Executor" />
+    <bpmn:messageFlow id="MF_PrepayRequest" name="Создать платёж с холдированием" sourceRef="T_Prepay" targetRef="Pool_Pay" />
+    <bpmn:messageFlow id="MF_HoldOk" name="Средства захолдированы" sourceRef="Pool_Pay" targetRef="Catch_Hold" />
+    <bpmn:messageFlow id="MF_Release" name="Раскрыть Escrow" sourceRef="T_Release" targetRef="Pool_Pay" />
+    <bpmn:messageFlow id="MF_BookingNotify" name="Бронь подтверждена" sourceRef="T_Notify" targetRef="Pool_Buyer" />
+    <bpmn:messageFlow id="MF_ServiceDone" name="Услуга оказана" sourceRef="Pool_Executor" targetRef="Catch_Done" />
+    <bpmn:messageFlow id="MF_AskConfirm" name="Подтвердить оказание услуги" sourceRef="T_AskConfirm" targetRef="Pool_Buyer" />
+  </bpmn:collaboration>
+
+  <bpmn:dataStore id="DS_Main" name="БД «Зверьё Моё»" />
+
+  <bpmn:process id="Process_Booking" name="Запись на услугу для животного" isExecutable="false">
+    <bpmn:startEvent id="Start_Booking" name="Выбрана услуга и слот">
+      <bpmn:outgoing>F1</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:sendTask id="T_CheckSlot" name="Запросить свободный слот у исполнителя">
+      <bpmn:documentation>Проверка календаря исполнителя (грумер, догситтер, передержка) на выбранные дату и время.</bpmn:documentation>
+      <bpmn:incoming>F1</bpmn:incoming>
+      <bpmn:outgoing>F2</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:serviceTask id="T_CreateBooking" name="Создать бронь">
+      <bpmn:documentation>Бронь сохраняется в статусе pending_payment, слот удерживается на 15 минут.</bpmn:documentation>
+      <bpmn:incoming>F2</bpmn:incoming>
+      <bpmn:outgoing>F3</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sendTask id="T_Prepay" name="Инициировать предоплату (Escrow)">
+      <bpmn:documentation>Средства холдируются на стороне платёжного шлюза и не перечисляются исполнителю до подтверждения оказания услуги.</bpmn:documentation>
+      <bpmn:incoming>F3</bpmn:incoming>
+      <bpmn:outgoing>F4</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:eventBasedGateway id="EB_Prepay" name="Ожидание предоплаты">
+      <bpmn:incoming>F4</bpmn:incoming>
+      <bpmn:outgoing>F5</bpmn:outgoing>
+      <bpmn:outgoing>F6</bpmn:outgoing>
+    </bpmn:eventBasedGateway>
+
+    <bpmn:intermediateCatchEvent id="Catch_Hold" name="Средства захолдированы">
+      <bpmn:incoming>F5</bpmn:incoming>
+      <bpmn:outgoing>F7</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Msg_Hold" />
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:serviceTask id="T_Confirm" name="Подтвердить бронь">
+      <bpmn:incoming>F7</bpmn:incoming>
+      <bpmn:outgoing>F8</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sendTask id="T_Notify" name="Уведомить покупателя и исполнителя">
+      <bpmn:documentation>Push, e-mail и SMS с адресом, временем и суммой брони.</bpmn:documentation>
+      <bpmn:incoming>F8</bpmn:incoming>
+      <bpmn:outgoing>F9</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:intermediateCatchEvent id="Catch_Done" name="Услуга оказана">
+      <bpmn:documentation>Исполнитель отмечает услугу как оказанную в личном кабинете.</bpmn:documentation>
+      <bpmn:incoming>F9</bpmn:incoming>
+      <bpmn:outgoing>F10</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Msg_Done" />
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:userTask id="T_AskConfirm" name="Запросить подтверждение у покупателя">
+      <bpmn:incoming>F10</bpmn:incoming>
+      <bpmn:outgoing>F11</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gw_Confirm" name="Покупатель подтвердил?">
+      <bpmn:incoming>F11</bpmn:incoming>
+      <bpmn:outgoing>F12</bpmn:outgoing>
+      <bpmn:outgoing>F16</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:sendTask id="T_Release" name="Раскрыть Escrow и выплатить исполнителю">
+      <bpmn:documentation>Платёжный шлюз перечисляет сумму исполнителю и комиссию платформы согласно сплиту.</bpmn:documentation>
+      <bpmn:incoming>F12</bpmn:incoming>
+      <bpmn:outgoing>F13</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:serviceTask id="T_Cashback" name="Начислить кэшбэк">
+      <bpmn:incoming>F13</bpmn:incoming>
+      <bpmn:outgoing>F14</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="End_Done" name="Услуга завершена">
+      <bpmn:incoming>F14</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:intermediateCatchEvent id="Timer_Prepay" name="15 минут">
+      <bpmn:incoming>F6</bpmn:incoming>
+      <bpmn:outgoing>F17</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="Timer_Prepay_Def">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT15M</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:serviceTask id="T_Expire" name="Отменить бронь и освободить слот">
+      <bpmn:incoming>F17</bpmn:incoming>
+      <bpmn:outgoing>F18</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="End_Expired" name="Бронь истекла">
+      <bpmn:incoming>F18</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:serviceTask id="T_Dispute" name="Открыть спор и заморозить выплату">
+      <bpmn:documentation>Средства остаются захолдированными до решения оператора.</bpmn:documentation>
+      <bpmn:incoming>F16</bpmn:incoming>
+      <bpmn:outgoing>F19</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="T_Operator" name="Рассмотреть спор">
+      <bpmn:documentation>Оператор проверяет жалобу, переписку и доказательства сторон.</bpmn:documentation>
+      <bpmn:incoming>F19</bpmn:incoming>
+      <bpmn:outgoing>F20</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:endEvent id="End_Dispute" name="Спор передан оператору">
+      <bpmn:incoming>F20</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:dataStoreReference id="DSR_Main" name="БД «Зверьё Моё»" dataStoreRef="DS_Main" />
+
+    <bpmn:sequenceFlow id="F1" sourceRef="Start_Booking" targetRef="T_CheckSlot" />
+    <bpmn:sequenceFlow id="F2" sourceRef="T_CheckSlot" targetRef="T_CreateBooking" />
+    <bpmn:sequenceFlow id="F3" sourceRef="T_CreateBooking" targetRef="T_Prepay" />
+    <bpmn:sequenceFlow id="F4" sourceRef="T_Prepay" targetRef="EB_Prepay" />
+    <bpmn:sequenceFlow id="F5" sourceRef="EB_Prepay" targetRef="Catch_Hold" />
+    <bpmn:sequenceFlow id="F6" sourceRef="EB_Prepay" targetRef="Timer_Prepay" />
+    <bpmn:sequenceFlow id="F7" sourceRef="Catch_Hold" targetRef="T_Confirm" />
+    <bpmn:sequenceFlow id="F8" sourceRef="T_Confirm" targetRef="T_Notify" />
+    <bpmn:sequenceFlow id="F9" sourceRef="T_Notify" targetRef="Catch_Done" />
+    <bpmn:sequenceFlow id="F10" sourceRef="Catch_Done" targetRef="T_AskConfirm" />
+    <bpmn:sequenceFlow id="F11" sourceRef="T_AskConfirm" targetRef="Gw_Confirm" />
+    <bpmn:sequenceFlow id="F12" name="Да" sourceRef="Gw_Confirm" targetRef="T_Release" />
+    <bpmn:sequenceFlow id="F13" sourceRef="T_Release" targetRef="T_Cashback" />
+    <bpmn:sequenceFlow id="F14" sourceRef="T_Cashback" targetRef="End_Done" />
+    <bpmn:sequenceFlow id="F16" name="Нет" sourceRef="Gw_Confirm" targetRef="T_Dispute" />
+    <bpmn:sequenceFlow id="F17" sourceRef="Timer_Prepay" targetRef="T_Expire" />
+    <bpmn:sequenceFlow id="F18" sourceRef="T_Expire" targetRef="End_Expired" />
+    <bpmn:sequenceFlow id="F19" sourceRef="T_Dispute" targetRef="T_Operator" />
+    <bpmn:sequenceFlow id="F20" sourceRef="T_Operator" targetRef="End_Dispute" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_Booking">
+    <bpmndi:BPMNPlane id="BPMNPlane_Booking" bpmnElement="Collaboration_Booking">
+
+      <bpmndi:BPMNShape id="Pool_Buyer_di" bpmnElement="Pool_Buyer" isHorizontal="true">
+        <dc:Bounds x="160" y="40" width="2200" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_Platform_di" bpmnElement="Pool_Platform" isHorizontal="true">
+        <dc:Bounds x="160" y="120" width="2200" height="520" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_Pay_di" bpmnElement="Pool_Pay" isHorizontal="true">
+        <dc:Bounds x="620" y="680" width="380" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_Executor_di" bpmnElement="Pool_Executor" isHorizontal="true">
+        <dc:Bounds x="1250" y="680" width="400" height="60" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Start_Booking_di" bpmnElement="Start_Booking">
+        <dc:Bounds x="210" y="412" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_CheckSlot_di" bpmnElement="T_CheckSlot">
+        <dc:Bounds x="280" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_CreateBooking_di" bpmnElement="T_CreateBooking">
+        <dc:Bounds x="460" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Prepay_di" bpmnElement="T_Prepay">
+        <dc:Bounds x="640" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EB_Prepay_di" bpmnElement="EB_Prepay">
+        <dc:Bounds x="820" y="405" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Catch_Hold_di" bpmnElement="Catch_Hold">
+        <dc:Bounds x="920" y="412" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Confirm_di" bpmnElement="T_Confirm">
+        <dc:Bounds x="1000" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Notify_di" bpmnElement="T_Notify">
+        <dc:Bounds x="1180" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Catch_Done_di" bpmnElement="Catch_Done">
+        <dc:Bounds x="1360" y="412" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_AskConfirm_di" bpmnElement="T_AskConfirm">
+        <dc:Bounds x="1440" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Confirm_di" bpmnElement="Gw_Confirm" isMarkerVisible="true">
+        <dc:Bounds x="1620" y="405" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Release_di" bpmnElement="T_Release">
+        <dc:Bounds x="1700" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Cashback_di" bpmnElement="T_Cashback">
+        <dc:Bounds x="1880" y="395" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Done_di" bpmnElement="End_Done">
+        <dc:Bounds x="2060" y="412" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Timer_Prepay_di" bpmnElement="Timer_Prepay">
+        <dc:Bounds x="920" y="300" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Expire_di" bpmnElement="T_Expire">
+        <dc:Bounds x="1000" y="283" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Expired_di" bpmnElement="End_Expired">
+        <dc:Bounds x="1180" y="300" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Dispute_di" bpmnElement="T_Dispute">
+        <dc:Bounds x="1700" y="520" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Operator_di" bpmnElement="T_Operator">
+        <dc:Bounds x="1880" y="520" width="140" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Dispute_di" bpmnElement="End_Dispute">
+        <dc:Bounds x="2060" y="535" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DSR_Main_di" bpmnElement="DSR_Main">
+        <dc:Bounds x="330" y="510" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="F1_di" bpmnElement="F1">
+        <di:waypoint x="246" y="430" />
+        <di:waypoint x="280" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F2_di" bpmnElement="F2">
+        <di:waypoint x="420" y="430" />
+        <di:waypoint x="460" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F3_di" bpmnElement="F3">
+        <di:waypoint x="600" y="430" />
+        <di:waypoint x="640" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F4_di" bpmnElement="F4">
+        <di:waypoint x="780" y="430" />
+        <di:waypoint x="820" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F5_di" bpmnElement="F5">
+        <di:waypoint x="870" y="430" />
+        <di:waypoint x="920" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F6_di" bpmnElement="F6">
+        <di:waypoint x="845" y="405" />
+        <di:waypoint x="845" y="318" />
+        <di:waypoint x="920" y="318" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F7_di" bpmnElement="F7">
+        <di:waypoint x="956" y="430" />
+        <di:waypoint x="1000" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F8_di" bpmnElement="F8">
+        <di:waypoint x="1140" y="430" />
+        <di:waypoint x="1180" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F9_di" bpmnElement="F9">
+        <di:waypoint x="1320" y="430" />
+        <di:waypoint x="1360" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F10_di" bpmnElement="F10">
+        <di:waypoint x="1396" y="430" />
+        <di:waypoint x="1440" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F11_di" bpmnElement="F11">
+        <di:waypoint x="1580" y="430" />
+        <di:waypoint x="1620" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F12_di" bpmnElement="F12">
+        <di:waypoint x="1670" y="430" />
+        <di:waypoint x="1700" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F13_di" bpmnElement="F13">
+        <di:waypoint x="1840" y="430" />
+        <di:waypoint x="1880" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F14_di" bpmnElement="F14">
+        <di:waypoint x="2020" y="430" />
+        <di:waypoint x="2060" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F16_di" bpmnElement="F16">
+        <di:waypoint x="1645" y="455" />
+        <di:waypoint x="1645" y="555" />
+        <di:waypoint x="1700" y="555" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F17_di" bpmnElement="F17">
+        <di:waypoint x="956" y="318" />
+        <di:waypoint x="1000" y="318" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F18_di" bpmnElement="F18">
+        <di:waypoint x="1140" y="318" />
+        <di:waypoint x="1180" y="318" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F19_di" bpmnElement="F19">
+        <di:waypoint x="1840" y="555" />
+        <di:waypoint x="1880" y="555" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F20_di" bpmnElement="F20">
+        <di:waypoint x="2020" y="555" />
+        <di:waypoint x="2060" y="555" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="MF_SlotRequest_di" bpmnElement="MF_SlotRequest">
+        <di:waypoint x="350" y="465" />
+        <di:waypoint x="350" y="660" />
+        <di:waypoint x="1400" y="660" />
+        <di:waypoint x="1400" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_PrepayRequest_di" bpmnElement="MF_PrepayRequest">
+        <di:waypoint x="710" y="465" />
+        <di:waypoint x="710" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_HoldOk_di" bpmnElement="MF_HoldOk">
+        <di:waypoint x="900" y="680" />
+        <di:waypoint x="900" y="465" />
+        <di:waypoint x="938" y="465" />
+        <di:waypoint x="938" y="448" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Release_di" bpmnElement="MF_Release">
+        <di:waypoint x="1770" y="465" />
+        <di:waypoint x="1770" y="660" />
+        <di:waypoint x="950" y="660" />
+        <di:waypoint x="950" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_BookingNotify_di" bpmnElement="MF_BookingNotify">
+        <di:waypoint x="1250" y="395" />
+        <di:waypoint x="1250" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_ServiceDone_di" bpmnElement="MF_ServiceDone">
+        <di:waypoint x="1600" y="680" />
+        <di:waypoint x="1600" y="650" />
+        <di:waypoint x="1378" y="650" />
+        <di:waypoint x="1378" y="448" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_AskConfirm_di" bpmnElement="MF_AskConfirm">
+        <di:waypoint x="1510" y="395" />
+        <di:waypoint x="1510" y="100" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

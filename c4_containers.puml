@@ -1,0 +1,65 @@
+@startuml
+!include <C4/C4_Container>
+
+title C2. Контейнеры — платформа «Зверьё Моё»
+
+' явная раскладка сверху вниз: контейнеры платформы идут сверху, внешние системы — внизу
+top to bottom direction
+
+Person(buyer, "Покупатель", "Владелец питомца")
+Person(breeder, "Заводчик / партнёр", "Размещает объявления")
+Person(provider, "Исполнитель услуг", "Грумер, догситтер")
+Person(staff, "Сотрудник / оператор", "Внутренний пользователь")
+
+' Контейнеры платформы. Граница не рисуется явно: C4-PlantUML автоматически
+' охватывает только nearby-контейнеры, из-за чего левые контейнеры оказываются
+' за пределами рамки. Принадлежность к платформе видна по стереотипу «container».
+Container(web, "Веб-приложение", "SvelteKit (SSR)", "Каталог, заказы, личный кабинет,\nSEO-страницы")
+Container(mobile, "Мобильное приложение", "Flutter (Phase 2)", "Покупки в 1 клик, push-уведомления")
+Container(admin, "Панель администрирования", "SvelteKit", "Каталог, UGC, заказы, интеграции")
+Container(gateway, "API-шлюз", "ElysiaJS, REST/OpenAPI", "Аутентификация, rate limit,\nверсионирование, маршрутизация")
+Container(app, "Модульный монолит", "ElysiaJS (TypeScript)", "Каталог, заказы, лояльность,\nдонаты, услуги, UGC, питомцы")
+Container(worker, "Воркеры и планировщик", "Node.js, BullMQ", "Таймауты заказов и броней,\nвебхуки, пересчёт рекомендаций")
+Container(search, "Поисковый индекс", "OpenSearch", "Автодополнение, опечатки, синонимы")
+Container(recs, "Сервис рекомендаций", "Python (FastAPI)", "Персональные подборки\nпо питомцу и истории покупок")
+ContainerDb(db, "PostgreSQL", "Основное хранилище", "Пользователи, питомцы, заказы,\nплатежи, брони")
+ContainerDb(cache, "Redis", "Кеш и брокер", "Сессии, кеш каталога, очереди")
+ContainerDb(dwh, "Аналитическое хранилище", "ClickHouse", "События, воронка, отчёты")
+
+System_Ext(pay, "Платёжный шлюз", "Эквайринг, split, Escrow")
+System_Ext(erp, "1С:Предприятие", "Остатки, цены, продажи, чеки")
+System_Ext(ship, "СДЭК / Boxberry", "Доставка и трекинг")
+System_Ext(mis, "МИС ветклиник", "Расписание и запись")
+System_Ext(fund, "Фонды и приюты", "Пожертвования")
+System_Ext(maps, "2ГИС", "Геоданные")
+System_Ext(notify, "Сервисы уведомлений", "SMS, e-mail, push")
+
+Rel(buyer, web, "Использует", "HTTPS")
+Rel(buyer, mobile, "Использует", "HTTPS")
+Rel(breeder, web, "Ведёт кабинет", "HTTPS")
+Rel(provider, web, "Ведёт анкету", "HTTPS")
+Rel(staff, admin, "Работает", "HTTPS")
+
+Rel(web, gateway, "REST/JSON", "HTTPS")
+Rel(mobile, gateway, "REST/JSON", "HTTPS")
+Rel(admin, gateway, "REST/JSON", "HTTPS")
+
+Rel(gateway, app, "Внутренние вызовы", "HTTP/JSON")
+Rel(app, db, "Читает и пишет", "SQL/TLS")
+Rel(app, cache, "Кеш, сессии, задачи", "RESP")
+Rel(app, search, "Индексирует и ищет", "HTTP/JSON")
+Rel(app, recs, "Запрашивает подборки", "HTTP/JSON")
+Rel(app, dwh, "Публикует события", "async")
+
+Rel(worker, db, "Читает и пишет", "SQL")
+Rel(worker, cache, "Очереди и отложенные задачи", "RESP")
+
+Rel(app, pay, "Платежи, сплиты, Escrow", "REST/HTTPS")
+Rel(app, erp, "Остатки, цены, заказы, чеки", "REST/HTTPS")
+Rel(app, ship, "Отправления и трекинг", "REST/HTTPS")
+Rel(app, mis, "Слоты и запись", "REST/HTTPS")
+Rel(app, fund, "Отчёты о донатах", "REST/HTTPS")
+Rel(app, maps, "Геоданные", "REST/HTTPS")
+Rel(app, notify, "Уведомления", "REST/HTTPS")
+
+@enduml

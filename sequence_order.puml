@@ -1,0 +1,79 @@
+@startuml
+autonumber
+skinparam sequenceMessageAlign center
+skinparam shadowing false
+title Sequence-диаграмма: оформление и выполнение заказа зоотовара
+
+actor "Покупатель" as Buyer
+participant "Веб-приложение /\nмобильное приложение" as Client
+participant "API-шлюз" as API
+participant "Модуль заказов" as Orders
+database "PostgreSQL" as DB
+participant "1С:Предприятие" as ERP
+participant "Платёжный шлюз" as Pay
+participant "СДЭК / Boxberry" as Ship
+participant "Сотрудник\nмагазина" as Store
+participant "Сервис\nуведомлений" as Notify
+
+Buyer -> Client: Нажимает «Оформить заказ»
+Client -> API: POST /orders\n{items, delivery, address | storeId,\nbonuses}
+API -> Orders: Создать заказ
+Orders -> ERP: Проверить цены и остатки\nв выбранной точке
+ERP --> Orders: Цены и доступное количество
+Orders -> DB: Сохранить заказ\n(status = awaiting_payment)
+Orders -> ERP: Зарезервировать остатки
+ERP --> Orders: Резерв подтверждён
+Orders -> Pay: Создать платёж
+Pay --> Orders: payment_id, payment_url
+Orders --> API: Заказ создан
+API --> Client: 201 Created + payment_url
+Client --> Buyer: Переход к оплате
+Buyer -> Pay: Оплачивает заказ
+
+alt Оплата получена
+    Pay -> API: Webhook payment.succeeded
+    API -> Orders: Подтвердить оплату
+    Orders -> ERP: Зафиксировать продажу\nи сформировать чек (54-ФЗ)
+    ERP --> Orders: Чек сформирован
+    Orders -> DB: status = paid
+    Orders -> Notify: Уведомить об оплате
+
+    alt Самовывоз
+        Orders -> ERP: Задание на сборку в магазине
+        ERP --> Orders: Задание принято
+        Store -> Orders: (сотрудник) Заказ собран
+        Orders -> DB: status = ready
+        Orders -> Notify: «Заказ готов к выдаче»
+        Buyer -> Store: Получает заказ в магазине
+        Store -> Orders: (сотрудник) Заказ выдан
+    else Доставка СДЭК / Boxberry
+        Orders -> Ship: Создать отправление\n(order.public_id, адрес)
+        Ship --> Orders: tracking_number
+        Orders -> DB: Сохранить tracking_number
+        Ship -> API: Webhook delivery.status_changed
+        API -> Orders: Обновить статус доставки
+        Orders -> DB: status = in_delivery / delivered
+        Orders -> Notify: Уведомить о статусе доставки
+    end
+
+    Orders -> DB: Начислить кэшбэк (лояльность)
+    Orders -> ERP: Закрыть заказ
+    Orders --> API: Заказ выполнен
+    API --> Client: status = completed
+    Client --> Buyer: «Заказ выполнен»
+else Оплата не поступила за 30 минут
+    Orders -> Orders: Сработал таймер ожидания оплаты
+    Orders -> ERP: Снять резерв остатков
+    Orders -> DB: status = cancelled
+    Orders -> Notify: «Заказ отменён»
+    API --> Client: status = cancelled
+    Client --> Buyer: «Заказ отменён: время оплаты истекло»
+end
+
+note over Orders, Ship
+  order.public_id — внешний UUID заказа.
+  По нему курьерская служба возвращает
+  трек-номер и статусы доставки.
+end note
+
+@enduml
